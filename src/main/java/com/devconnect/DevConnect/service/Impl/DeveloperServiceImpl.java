@@ -1,12 +1,11 @@
 
 package com.devconnect.DevConnect.service.Impl;
 
-import com.devconnect.DevConnect.dto.developer.CreateDeveloperRequestDTO;
-import com.devconnect.DevConnect.dto.developer.DeveloperResponseDTO;
-import com.devconnect.DevConnect.dto.developer.UpdateDeveloperRequestDTO;
-import com.devconnect.DevConnect.dto.developer.PatchDeveloperRequestDTO;
+import com.devconnect.DevConnect.dto.developer.*;
 import com.devconnect.DevConnect.model.Developer;
+import com.devconnect.DevConnect.model.Skill;
 import com.devconnect.DevConnect.repository.DeveloperRepository;
+import com.devconnect.DevConnect.repository.SkillRepository;
 import com.devconnect.DevConnect.service.DeveloperService;
 
 import org.springframework.http.HttpStatus;
@@ -20,15 +19,18 @@ import java.util.List;
 public class DeveloperServiceImpl implements DeveloperService {
 
     private final DeveloperRepository developerRepository;
+    private final SkillRepository skillRepository;
 
-    public DeveloperServiceImpl(DeveloperRepository developerRepository) {
+    public DeveloperServiceImpl(
+            DeveloperRepository developerRepository,
+            SkillRepository skillRepository) {
         this.developerRepository = developerRepository;
+        this.skillRepository = skillRepository;
     }
 
     @Override
     @Transactional(readOnly = true)
     public List<DeveloperResponseDTO> getAllDevelopers() {
-
         return developerRepository.findAll()
                 .stream()
                 .map(this::convertToResponseDTO)
@@ -38,22 +40,15 @@ public class DeveloperServiceImpl implements DeveloperService {
     @Override
     @Transactional(readOnly = true)
     public DeveloperResponseDTO getDeveloperByID(Long developerId) {
-
-        Developer developer = developerRepository
-                .findById(developerId)
+        Developer developer = developerRepository.findById(developerId)
                 .orElse(null);
 
-        if (developer == null) {
-            return null;
-        }
-
-        return convertToResponseDTO(developer);
+        return developer == null ? null : convertToResponseDTO(developer);
     }
 
     @Override
     @Transactional(readOnly = true)
     public List<DeveloperResponseDTO> getDevelopersBySkill(String skill) {
-
         return developerRepository.findDevelopersBySkill(skill)
                 .stream()
                 .map(this::convertToResponseDTO)
@@ -62,13 +57,11 @@ public class DeveloperServiceImpl implements DeveloperService {
 
     @Override
     @Transactional
-    public DeveloperResponseDTO addDeveloper(
-            CreateDeveloperRequestDTO requestDTO) {
+    public DeveloperResponseDTO addDeveloper(CreateDeveloperRequestDTO requestDTO) {
 
         if (developerRepository.findByEmailOrPhoneNumber(
                 requestDTO.getEmail(),
                 requestDTO.getPhoneNumber()).isPresent()) {
-
             throw new ResponseStatusException(
                     HttpStatus.CONFLICT,
                     "Email or phone number already exists");
@@ -80,12 +73,23 @@ public class DeveloperServiceImpl implements DeveloperService {
         developer.setEmail(requestDTO.getEmail());
         developer.setPhoneNumber(requestDTO.getPhoneNumber());
         developer.setBio(requestDTO.getBio());
-
         developer.setYearsOfExperience(
                 requestDTO.getYearsOfExperience().doubleValue());
-
         developer.setGithubInURL(requestDTO.getGitHubUrl());
         developer.setLinkedInURL(requestDTO.getLinkedInUrl());
+
+        List<Skill> skills = requestDTO.getSkills().stream()
+                .filter(name -> name != null && !name.isBlank())
+                .map(name -> skillRepository.findByNameIgnoreCase(name.trim())
+                        .orElseGet(() -> {
+                            Skill skill = new Skill();
+                            skill.setName(name.trim());
+                            skill.setCategory("GENERAL");
+                            return skillRepository.save(skill);
+                        }))
+                .toList();
+
+        developer.setSkills(skills);
 
         Developer savedDeveloper = developerRepository.save(developer);
 
@@ -98,8 +102,7 @@ public class DeveloperServiceImpl implements DeveloperService {
             Long developerId,
             UpdateDeveloperRequestDTO requestDTO) {
 
-        Developer existingDeveloper = developerRepository
-                .findById(developerId)
+        Developer existingDeveloper = developerRepository.findById(developerId)
                 .orElse(null);
 
         if (existingDeveloper == null) {
@@ -116,17 +119,13 @@ public class DeveloperServiceImpl implements DeveloperService {
         existingDeveloper.setPhoneNumber(requestDTO.getPhoneNumber());
         existingDeveloper.setBio(requestDTO.getBio());
         existingDeveloper.setCity(requestDTO.getCity());
-
         existingDeveloper.setYearsOfExperience(
                 requestDTO.getYearsOfExperience());
-
         existingDeveloper.setGithubInURL(requestDTO.getGitHubUrl());
         existingDeveloper.setLinkedInURL(requestDTO.getLinkedInUrl());
 
-        Developer savedDeveloper =
-                developerRepository.save(existingDeveloper);
-
-        return convertToResponseDTO(savedDeveloper);
+        return convertToResponseDTO(
+                developerRepository.save(existingDeveloper));
     }
 
     @Override
@@ -135,8 +134,7 @@ public class DeveloperServiceImpl implements DeveloperService {
             Long developerId,
             PatchDeveloperRequestDTO requestDTO) {
 
-        Developer existingDeveloper = developerRepository
-                .findById(developerId)
+        Developer existingDeveloper = developerRepository.findById(developerId)
                 .orElse(null);
 
         if (existingDeveloper == null) {
@@ -144,20 +142,12 @@ public class DeveloperServiceImpl implements DeveloperService {
         }
 
         if (requestDTO.getEmail() != null) {
-            checkDuplicateDetails(
-                    requestDTO.getEmail(),
-                    null,
-                    developerId);
-
+            checkDuplicateDetails(requestDTO.getEmail(), null, developerId);
             existingDeveloper.setEmail(requestDTO.getEmail());
         }
 
         if (requestDTO.getPhoneNumber() != null) {
-            checkDuplicateDetails(
-                    null,
-                    requestDTO.getPhoneNumber(),
-                    developerId);
-
+            checkDuplicateDetails(null, requestDTO.getPhoneNumber(), developerId);
             existingDeveloper.setPhoneNumber(requestDTO.getPhoneNumber());
         }
 
@@ -186,10 +176,8 @@ public class DeveloperServiceImpl implements DeveloperService {
             existingDeveloper.setLinkedInURL(requestDTO.getLinkedInUrl());
         }
 
-        Developer savedDeveloper =
-                developerRepository.save(existingDeveloper);
-
-        return convertToResponseDTO(savedDeveloper);
+        return convertToResponseDTO(
+                developerRepository.save(existingDeveloper));
     }
 
     private void checkDuplicateDetails(
@@ -200,24 +188,19 @@ public class DeveloperServiceImpl implements DeveloperService {
         if (email != null &&
                 developerRepository.existsByEmailAndDeveloperIdNot(
                         email, developerId)) {
-
             throw new ResponseStatusException(
-                    HttpStatus.CONFLICT,
-                    "Email already exists");
+                    HttpStatus.CONFLICT, "Email already exists");
         }
 
         if (phoneNumber != null &&
                 developerRepository.existsByPhoneNumberAndDeveloperIdNot(
                         phoneNumber, developerId)) {
-
             throw new ResponseStatusException(
-                    HttpStatus.CONFLICT,
-                    "Phone number already exists");
+                    HttpStatus.CONFLICT, "Phone number already exists");
         }
     }
 
-    private DeveloperResponseDTO convertToResponseDTO(
-            Developer developer) {
+    private DeveloperResponseDTO convertToResponseDTO(Developer developer) {
 
         DeveloperResponseDTO responseDTO = new DeveloperResponseDTO();
 
@@ -226,10 +209,8 @@ public class DeveloperServiceImpl implements DeveloperService {
         responseDTO.setEmail(developer.getEmail());
         responseDTO.setPhoneNumber(developer.getPhoneNumber());
         responseDTO.setBio(developer.getBio());
-
         responseDTO.setYearsOfExperience(
                 developer.getYearsOfExperience());
-
         responseDTO.setGitHubUrl(developer.getGithubInURL());
         responseDTO.setLinkedInUrl(developer.getLinkedInURL());
 
